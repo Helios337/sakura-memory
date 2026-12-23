@@ -1,39 +1,70 @@
 # 🌸 Sakura Memory ✦ 桜メモリー
 
-An anime-inspired memory / matching game built as a single self-contained HTML file.
-No build step, no dependencies — just open `index.html` in a browser.
+An anime-inspired memory game in a single HTML file.
+There is nothing to install and nothing to build: open `index.html` and play.
 
-## How to play
+![A 24-card board with five pairs found](docs/board.png)
 
-1. Open `index.html` (double-click it, or run `open index.html`).
-2. Pick one of 30 levels from the **Choose Your Quest** menu.
-3. Flip two cards. Match the pair and it stays up. Mismatch and they flip back.
-4. Find all pairs to win.
+## What it does
 
-### Rules (mirrors the classic memory game)
+- 30 levels, from 12 to 54 cards.
+- Three ways to play each size: free play, a limited number of misses, or no misses at all.
+- Bronze, silver and gold medals for clearing a level 2, 5 and 10 times.
+- Falling petals, card flips and sounds made by the browser itself, with a mute button.
+- Saves your progress in the browser.
+- Works on phones, and moves less when your system asks for reduced motion.
 
-- A **miss** counts only when you flip a second card you have already seen earlier
-  this round that does not make a matching pair with the first card.
-- Levels come in three flavors:
-  - **Free play** — no miss limit.
-  - **Limited** — only a certain number of misses allowed (varies by size).
-  - **Perfect / No misses** — zero misses allowed.
-- 30 levels across 10 board sizes (12 to 54 cards).
-- Earn **medals** for repeated clears: 🥉 bronze (2 rounds), 🥈 silver (5), 🥇 gold (10).
-- Progress is saved in your browser's `localStorage`.
+![The level menu](docs/menu.png)
 
-## Features
+## How it works
 
-- Drifting sakura petals, glassmorphism panels, neon shimmer title, 3D card flips.
-- Kawaii Japanese-themed symbols (🌸🍡🐱⛩️🎐🍙🗡️🏮🌟🍵🦊🌙⚡…).
-- Synthesized anime-game sound effects (flip, match, win, lose) with a mute toggle.
-- Petal-burst confetti on victory.
-- Responsive layout and `prefers-reduced-motion` support.
+```mermaid
+flowchart TD
+    menu["Choose a level"] --> first["Flip the first card"]
+    first --> second["Flip the second card"]
+    second --> same{"Same picture?"}
+    same -->|yes| keep["The pair stays up"]
+    same -->|no| seen{"Had you seen<br/>the second card before?"}
+    seen -->|yes| miss["Counts as a miss"]
+    seen -->|no| back["Cards flip back"]
+    keep --> win["All pairs found: you win"]
+```
 
-## Files
+A miss counts only when you flip a second card that you had already seen, and it does not match the first one.
+Turning over a new card is never a miss.
 
-- `index.html` — the entire game.
+| Mode | Misses allowed |
+|---|---|
+| Free play | No limit |
+| Limited | 1 for 12 cards, up to 14 for 54 cards |
+| No misses | 0 |
 
-## License
+## Run it
 
-MIT — do whatever you like.
+Download the repository and double-click `index.html`, or use a terminal:
+
+```bash
+git clone https://github.com/Helios337/sakura-memory.git
+cd sakura-memory
+open index.html        # macOS. Use start on Windows, xdg-open on Linux.
+```
+
+## Test it
+
+There are no automated tests.
+To check a change by hand:
+
+1. Open the smallest level, **12 cards, Free play**, and find all six pairs. The win screen should appear.
+2. Open **12 cards, Max 1 miss** and make two misses on purpose. The game should end.
+3. Reload the page. Your cleared levels should still be marked.
+
+## Project layout
+
+```text
+index.html    the whole game: page, styles, sounds and rules
+docs/         the pictures on this page
+```
+
+## Licence
+
+MIT: do whatever you like.
