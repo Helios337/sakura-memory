@@ -1,0 +1,14 @@
+{
+  "name": "sakura-memory",
+  "version": "1.0.0",
+  "description": "An anime-inspired memory game in a single HTML file",
+  "private": true,
+  "license": "MIT",
+  "scripts": {
+    "test": "node --test"
+  },
+  "devDependencies": {
+    "jsdom": "^31.3.0"
+  },
+  "type": "module"
+}
