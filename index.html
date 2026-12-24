@@ -98,7 +98,13 @@
 
   .board { display: grid; gap: 12px; justify-content: center; }
 
-  .card { position: relative; aspect-ratio: 1 / 1; width: 100%; perspective: 700px; cursor: pointer; }
+  .card {
+    position: relative; aspect-ratio: 1 / 1; width: 100%; perspective: 700px; cursor: pointer;
+    font: inherit; color: inherit; background: none; border: none; border-radius: 14px;
+  }
+  .card:focus-visible, .level-card:focus-visible, .btn:focus-visible, .sound-toggle:focus-visible {
+    outline: 3px solid var(--cyan); outline-offset: 3px;
+  }
   .card-inner {
     position: absolute; inset: 0;
     transform-style: preserve-3d;
@@ -169,7 +175,7 @@
   .level-card {
     background: rgba(255,255,255,0.05);
     border: 1px solid var(--panel-border);
-    border-radius: 14px; padding: 12px; cursor: pointer; text-align: left;
+    border-radius: 14px; padding: 12px; cursor: pointer; text-align: left; font: inherit; color: inherit;
     transition: transform 0.15s ease, border-color 0.15s ease, background 0.15s ease;
   }
   .level-card:hover { transform: translateY(-3px); border-color: var(--pink); background: rgba(255,126,182,0.1); }
@@ -229,7 +235,7 @@
 </head>
 <body>
   <div class="petal-layer" id="petals"></div>
-  <button class="sound-toggle" id="soundBtn" title="Toggle sound">🔊</button>
+  <button class="sound-toggle" id="soundBtn" title="Toggle sound" aria-label="Toggle sound">🔊</button>
 
   <div class="wrap">
     <header>
@@ -258,7 +264,7 @@
   </div>
 
   <div class="overlay" id="overlay">
-    <div class="modal" id="modal"></div>
+    <div class="modal" id="modal" role="dialog" aria-modal="true" aria-label="Sakura Memory"></div>
   </div>
 
 <script>
@@ -296,8 +302,10 @@
   const STORE_KEY = "sakuraMemoryProgress";
   let progress = loadProgress();
   function loadProgress() {
-    try { const raw = localStorage.getItem(STORE_KEY); if (raw) return JSON.parse(raw); } catch (e) {}
-    return { completed: {}, rounds: {} };
+    let saved = null;
+    try { saved = JSON.parse(localStorage.getItem(STORE_KEY)); } catch (e) {}
+    const part = (name) => (saved && typeof saved[name] === "object" && saved[name]) || {};
+    return { completed: part("completed"), rounds: part("rounds"), best: part("best") };
   }
   function saveProgress() {
     try { localStorage.setItem(STORE_KEY, JSON.stringify(progress)); } catch (e) {}
@@ -378,17 +386,19 @@
       groups[n].forEach(l => {
         const done = progress.completed[l.id] ? ' <span class="done">✔</span>' : '';
         const rounds = progress.rounds[l.id] || 0;
-        html += '<div class="level-card" data-id="' + l.id + '">' +
+        const best = progress.best[l.id];
+        html += '<button type="button" class="level-card" data-id="' + l.id + '">' +
           '<div class="lv-name">' + l.name + done + '</div>' +
           '<div class="lv-meta">' + l.desc + '</div>' +
           '<div class="medals">' + medalFor(rounds) + '</div>' +
-          '</div>';
+          (best ? '<div class="lv-meta">Best: ' + describeBest(best) + '</div>' : '') +
+          '</button>';
       });
       html += '</div>';
     });
     html += '<div class="controls"><button class="btn ghost" id="closeMenu">Close</button></div>';
     modal.innerHTML = html;
-    overlay.classList.add("show");
+    showOverlay();
     modal.querySelectorAll(".level-card").forEach(c => {
       c.addEventListener("click", () => { closeOverlay(); startLevel(parseInt(c.dataset.id, 10)); });
     });
@@ -402,12 +412,28 @@
     return '<span style="color:var(--text-dim)">no medal yet</span>';
   }
 
+  function showOverlay() {
+    overlay.classList.add("show");
+    modal.querySelector("button").focus();
+  }
   function closeOverlay() { overlay.classList.remove("show"); }
+
+  function formatTime(seconds) {
+    return Math.floor(seconds / 60) + ":" + String(seconds % 60).padStart(2, "0");
+  }
+
+  // The best game is the one with the fewest moves. The time decides between equal ones.
+  function describeBest(best) { return best.moves + " moves in " + formatTime(best.seconds); }
+  function isBetter(game, best) {
+    return !best || game.moves < best.moves || (game.moves === best.moves && game.seconds < best.seconds);
+  }
 
   // ---- Start a level ----
   function startLevel(id) {
     const lvl = LEVELS.find(l => l.id === id);
     if (!lvl) return;
+    stopTimer();
+    timeEl.textContent = "0:00";
     const pool = shuffle(SYMBOLS.slice()).slice(0, lvl.pairs);
     const deck = shuffle([].concat.apply([], pool.map(s => [s, s])));
     state = {
@@ -417,7 +443,7 @@
       matchedCount: 0,
       moves: 0,
       misses: 0,
-      seen: new Set(),       // symbols the player has flipped at least once this round
+      seen: new Set(),       // places of the cards the player has flipped at least once this round
       lock: false,
       startTime: null,
       timer: null
@@ -425,6 +451,7 @@
     levelBanner.innerHTML = 'Level ' + lvl.id + ' · <b>' + lvl.name + '</b>';
     renderBoard();
     updateHud();
+    board.firstElementChild.focus();
   }
 
   function colsFor(n) {
@@ -440,7 +467,8 @@
     board.style.maxWidth = (cols * 92 + (cols - 1) * 12) + "px";
     board.style.margin = "0 auto";
     state.deck.forEach((sym, i) => {
-      const card = document.createElement("div");
+      const card = document.createElement("button");
+      card.type = "button";
       card.className = "card";
       card.dataset.i = i;
       card.innerHTML =
@@ -450,7 +478,29 @@
         '</div>';
       card.addEventListener("click", () => onCardClick(i, card));
       board.appendChild(card);
+      describeCard(i);
     });
+  }
+
+  // What a screen reader says about a card. It must not give away a card that is face down.
+  function describeCard(i) {
+    const card = board.children[i];
+    const matched = card.classList.contains("matched");
+    const up = matched || card.classList.contains("flipped");
+    card.setAttribute("aria-label",
+      "Card " + (i + 1) + ", " + (up ? state.deck[i] + (matched ? ", matched" : "") : "face down"));
+  }
+
+  // Arrow keys move between cards. Enter and Space turn a card, as on any button.
+  function onBoardKey(e) {
+    const from = Array.prototype.indexOf.call(board.children, document.activeElement);
+    if (!state || from === -1) return;
+    const cols = colsFor(state.lvl.cards);
+    const step = { ArrowLeft: -1, ArrowRight: 1, ArrowUp: -cols, ArrowDown: cols }[e.key];
+    if (step === undefined) return;
+    e.preventDefault();
+    const to = board.children[from + step];
+    if (to) to.focus();
   }
 
   function missLimitReached() {
@@ -465,12 +515,16 @@
 
     if (state.startTime === null) startTimer();
 
-    const sym = state.deck[i];
-    // Was this exact symbol already seen before we flipped it this turn?
-    const wasSeen = state.seen.has(sym);
-    state.seen.add(sym);
+    // The delayed steps below belong to this game. They do nothing if another one has started since.
+    const game = state;
+    const later = (run, delay) => setTimeout(() => { if (state === game) run(); }, delay);
+
+    // Had the player already seen this card before this turn?
+    const wasSeen = state.seen.has(i);
+    state.seen.add(i);
 
     cardEl.classList.add("flipped");
+    describeCard(i);
     sfx.flip();
     state.flipped.push(i);
 
@@ -481,9 +535,11 @@
       const sa = state.deck[a], sb = state.deck[b];
       if (sa === sb) {
         state.lock = true;
-        setTimeout(() => {
+        later(() => {
           board.children[a].classList.add("matched");
           board.children[b].classList.add("matched");
+          describeCard(a);
+          describeCard(b);
           state.flipped = [];
           state.matchedCount++;
           state.lock = false;
@@ -497,20 +553,22 @@
         updateHud();
         if (missLimitReached()) {
           state.lock = true;
-          setTimeout(() => {
+          later(() => {
             board.children[a].classList.add("shake");
             board.children[b].classList.add("shake");
             sfx.mismatch();
-            setTimeout(lose, 650);
+            later(lose, 650);
           }, 450);
           return;
         }
         state.lock = true;
-        setTimeout(() => {
+        later(() => {
           board.children[a].classList.remove("flipped");
           board.children[b].classList.remove("flipped");
           board.children[a].classList.remove("shake");
           board.children[b].classList.remove("shake");
+          describeCard(a);
+          describeCard(b);
           state.flipped = [];
           state.lock = false;
           sfx.mismatch();
@@ -533,7 +591,7 @@
     state.startTime = Date.now();
     state.timer = setInterval(() => {
       const s = Math.floor((Date.now() - state.startTime) / 1000);
-      timeEl.textContent = Math.floor(s / 60) + ":" + String(s % 60).padStart(2, "0");
+      timeEl.textContent = formatTime(s);
     }, 250);
   }
   function stopTimer() { if (state && state.timer) { clearInterval(state.timer); state.timer = null; } }
@@ -546,10 +604,15 @@
     const prevRounds = progress.rounds[lvl.id] || 0;
     progress.rounds[lvl.id] = prevRounds + 1;
     progress.completed[lvl.id] = true;
-    saveProgress();
 
     const elapsed = state.startTime ? Math.floor((Date.now() - state.startTime) / 1000) : 0;
-    const tStr = Math.floor(elapsed / 60) + ":" + String(elapsed % 60).padStart(2, "0");
+    const tStr = formatTime(elapsed);
+    timeEl.textContent = tStr;
+    const previousBest = progress.best[lvl.id];
+    const thisGame = { moves: state.moves, seconds: elapsed };
+    const newBest = isBetter(thisGame, previousBest);
+    if (newBest) progress.best[lvl.id] = thisGame;
+    saveProgress();
     const gotPerfect = state.misses === 0;
     const newMedal = medalJustEarned(prevRounds);
 
@@ -567,12 +630,15 @@
         '<div class="win-stat"><div class="n">' + tStr + '</div><div class="l">Time</div></div>' +
       '</div>' +
       medalHtml +
+      '<div class="medal-line">' + (newBest && previousBest
+        ? '<span class="earned">New best!</span> It was ' + describeBest(previousBest)
+        : 'Best: ' + describeBest(progress.best[lvl.id])) + '</div>' +
       '<div class="controls">' +
         '<button class="btn" id="nextBtn">▶ Next level</button>' +
         '<button class="btn ghost" id="replayBtn">↻ Replay</button>' +
         '<button class="btn ghost" id="menuBtn2">⚙ Levels</button>' +
       '</div>';
-    overlay.classList.add("show");
+    showOverlay();
     petalBurst();
     modal.querySelector("#nextBtn").addEventListener("click", () => {
       closeOverlay();
@@ -609,7 +675,7 @@
         '<button class="btn" id="retryBtn">↻ Try again</button>' +
         '<button class="btn ghost" id="menuBtn3">⚙ Levels</button>' +
       '</div>';
-    overlay.classList.add("show");
+    showOverlay();
     modal.querySelector("#retryBtn").addEventListener("click", () => { closeOverlay(); startLevel(lvl.id); });
     modal.querySelector("#menuBtn3").addEventListener("click", openMenu);
   }
@@ -650,6 +716,13 @@
     soundOn = !soundOn;
     e.currentTarget.textContent = soundOn ? "🔊" : "🔇";
     if (soundOn) { ensureAudio(); sfx.flip(); }
+  });
+
+  board.addEventListener("keydown", onBoardKey);
+  document.addEventListener("keydown", (e) => {
+    // Escape closes the menu, but only when there is a game to go back to.
+    const close = modal.querySelector("#closeMenu");
+    if (e.key === "Escape" && state && close && overlay.classList.contains("show")) close.click();
   });
 
   openMenu();
